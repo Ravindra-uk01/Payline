@@ -1,0 +1,28 @@
+[project]
+name = "payline"
+version = "0.1.0"
+description = "Answers supplier payment-terms questions with cited evidence."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi==0.115.12",
+    "uvicorn[standard]==0.34.2",
+    "pydantic==2.11.4",
+    "pydantic-settings==2.9.1",
+    "psycopg[binary]==3.2.9",
+    "psycopg-pool==3.2.6",
+]
+
+[dependency-groups]
+dev = [
+    "pytest==8.3.5",
+    "httpx==0.28.1",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+filterwarnings = ["ignore:The anyio.abc.BlockingPortal alias:DeprecationWarning"]

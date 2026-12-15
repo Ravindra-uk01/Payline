@@ -1,0 +1,72 @@
+"""Shared test setup. Tests run against a REAL Postgres (TEST_DATABASE_URL),
+never an in-memory mock, because transaction and race behaviour is what we test.
+
+At the start of the session the test database is reset to an empty public
+schema and every migration is applied with the real migration runner.
+"""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import psycopg
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _load_dotenv() -> None:
+    env_file = ROOT / ".env"
+    if env_file.exists():
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, value = line.split("=", 1)
+                os.environ.setdefault(key.strip(), value.strip())
+
+
+_load_dotenv()
+TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
+if not TEST_DATABASE_URL:
+    raise RuntimeError("Set TEST_DATABASE_URL (see .env.example) to run the tests.")
+
+# The app under test must talk to the test database, never the dev one.
+os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+
+
+def run_migrations() -> subprocess.CompletedProcess:
+    env = {**os.environ, "MIGRATION_DATABASE_URL": TEST_DATABASE_URL}
+    return subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "migrate.py")],
+        env=env, capture_output=True, text=True, cwd=ROOT,
+    )
+
+
+@pytest.fixture(scope="session", autouse=True)
+def migrated_database():
+    with psycopg.connect(TEST_DATABASE_URL, autocommit=True) as conn:
+        conn.execute("DROP SCHEMA public CASCADE")
+        conn.execute("CREATE SCHEMA public")
+    result = run_migrations()
+    assert result.returncode == 0, result.stdout + result.stderr
+    yield
+
+
+@pytest.fixture
+def db():
+    """A plain autocommit connection for setting up and inspecting state."""
+    with psycopg.connect(TEST_DATABASE_URL, autocommit=True) as conn:
+        yield conn
+
+
+@pytest.fixture
+def client():
+    from fastapi.testclient import TestClient
+
+    from app.config import get_settings
+    from app.main import app
+
+    get_settings.cache_clear()
+    with TestClient(app) as c:
+        yield c

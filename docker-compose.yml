@@ -1,0 +1,54 @@
+# Local development and tests. Production uses Neon, not this database.
+#
+#   docker compose up -d db                 # Postgres only (for uv run ... on your machine)
+#   docker compose --profile app up -d      # Postgres + migrations + the API in a container
+#
+# Fixed project name so containers, volumes and networks are always "payline-*"
+# and never collide with another project's "db" service.
+name: payline
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: payline
+      # Throwaway local-only password; override with POSTGRES_PASSWORD in .env.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-payline_local_dev}
+      POSTGRES_DB: payline
+    ports:
+      # Host 5433 -> container 5432, so it never clashes with another Postgres on 5432.
+      - "${PAYLINE_DB_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Creates the separate payline_test database on first start.
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U payline -d payline"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    profiles: ["app"]
+    build: .
+    command: ["python", "scripts/migrate.py"]
+    environment:
+      MIGRATION_DATABASE_URL: postgresql://payline:${POSTGRES_PASSWORD:-payline_local_dev}@db:5432/payline
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    profiles: ["app"]
+    build: .
+    environment:
+      DATABASE_URL: postgresql://payline:${POSTGRES_PASSWORD:-payline_local_dev}@db:5432/payline
+      PORT: "8000"
+    ports:
+      - "${PAYLINE_API_PORT:-8000}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:
