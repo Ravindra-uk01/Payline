@@ -23,6 +23,20 @@ curl http://localhost:8000/readyz         # {"status":"ready","schema_version":"
 uv run pytest                             # tests against real Postgres
 ```
 
+Without uv, plain pip installs the same pinned versions (exported from `uv.lock`, with hashes):
+
+```bash
+python -m venv .venv
+source .venv/Scripts/activate             # Git Bash on Windows; PowerShell: .venv\Scripts\Activate.ps1; Linux/macOS: .venv/bin/activate
+pip install -r requirements.txt -r requirements-dev.txt
+python scripts/migrate.py
+pytest
+```
+
+After changing dependencies, regenerate the pip files with
+`uv export --frozen --no-dev --no-emit-project -o requirements.txt` and
+`uv export --frozen --only-dev --no-emit-project -o requirements-dev.txt`.
+
 Run everything in containers (the deployment path, locally):
 
 ```bash
