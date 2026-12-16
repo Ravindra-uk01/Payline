@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     db_pool_min_size: int = 1
     db_pool_max_size: int = 10
+    # Seconds a request waits for a DB connection before failing fast with 503.
+    db_pool_timeout: float = 5.0
     migrations_dir: Path = PROJECT_ROOT / "migrations"
 
 

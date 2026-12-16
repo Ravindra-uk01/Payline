@@ -101,3 +101,31 @@ def tokens(db):
 
 def bearer(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def clean(db):
+    """Empty business tables before a test (credentials are handled by `tokens`)."""
+    db.execute("TRUNCATE documents, revisions, events")
+
+
+def upsert(event_id, document_id, revision, supplier="Kite Bearings", visibility="operations",
+           excerpt="Schedule.\nPayment terms: net 30 days."):
+    return {"event_id": event_id, "document_id": document_id, "revision": revision, "operation": "upsert",
+            "supplier": supplier, "visibility": visibility, "excerpt": excerpt}
+
+
+def withdraw(event_id, document_id, revision):
+    return {"event_id": event_id, "document_id": document_id, "revision": revision, "operation": "withdraw"}
+
+
+def doc_state(db, company, document_id):
+    """(revision, state, supplier, visibility, excerpt) or None."""
+    return db.execute(
+        "SELECT revision, state, supplier, visibility, excerpt FROM documents "
+        "WHERE company_id = %s AND document_id = %s", (company, document_id),
+    ).fetchone()
+
+
+def table_counts(db):
+    return {t: db.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in ("events", "revisions", "documents")}

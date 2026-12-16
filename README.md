@@ -2,7 +2,7 @@
 
 Payline answers one procurement question, **"What are the payment terms?"** for a supplier, and cites the exact source line behind the answer. It ingests supplier documents from an unreliable feed (duplicates, retries, out-of-order revisions, withdrawals). It refuses to answer confidently when the evidence is missing, hidden from the caller, withdrawn or conflicting.
 
-> Status: **Phase 0** (project skeleton, schema, migrations, health checks). `/events` and `/answers` arrive in later phases.
+> Status: **Phase 2**. Schema, migrations, auth and the `/events` ingest are done; `/answers` comes in Phase 3.
 
 ## Requirements
 
@@ -70,6 +70,33 @@ uv run python scripts/generate_credentials.py --rotate  # issue new tokens; old 
 set -a; source credentials.local.env; set +a
 curl -s http://localhost:8000/whoami -H "Authorization: Bearer $PAYLINE_TOKEN_ALDER_FINANCE"
 ```
+
+## Ingesting events: `POST /events` (feed credentials only)
+
+One JSON event per request. The whole request is **one database transaction**:
+
+1. **Claim the `event_id`.** If it's already recorded with the same payload (key order ignored), the result is `retry` and nothing is reapplied. A different payload gets **409**.
+2. **Claim the `(document_id, revision)`.** If it's already recorded with the same business fields, the result is `duplicate_revision`. Different fields get **409**, even if that revision is stale.
+3. **Apply.** A higher revision replaces the document (`applied`). Otherwise it's `stale` and the document is untouched. A withdrawal stores a tombstone, so older upserts stay stale. A higher upsert restores the document.
+4. **Store the outcome** with the event and commit. A 409 or any error rolls back everything from that request, so resending is always safe.
+
+| HTTP | Body `status` | Meaning |
+|---|---|---|
+| 200 | `applied` / `stale` / `duplicate_revision` | Recorded |
+| 200 | `retry` (+ `original_status`) | Seen before, not reapplied |
+| 400 | `rejected` (`invalid_json`, `body_must_be_one_json_object`) | Couldn't parse; nothing changed |
+| 422 | `rejected` (`invalid_event` + field errors) | Failed validation; nothing changed |
+| 409 | `conflict` (`event_id_reused_with_different_payload` / `revision_reused_with_different_content`) | Nothing changed |
+| 503 / 500 | `error`, `retryable: true` | Rolled back; safe to resend |
+
+### Fixture replay
+
+```bash
+uv run python scripts/generate_credentials.py     # once
+uv run python scripts/replay_events.py            # fixtures/events.jsonl -> http://localhost:8000
+uv run python scripts/replay_events.py --base-url https://<sandbox-host>
+```
+For a clean run, start from an empty database (`TRUNCATE documents, revisions, events;`). Expected result: 7 applied, 2 stale, 1 retry, 1 duplicate_revision, and an intentional 409 on the last Alder event. Replaying again gives 11 retries and the same 409.
 
 ## Database connections
 

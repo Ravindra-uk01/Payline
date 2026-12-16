@@ -21,7 +21,7 @@ def test_edited_migration_is_refused(db):
         db.execute("UPDATE schema_migrations SET checksum = %s WHERE version = '0001'", (original,))
 
 
-def test_schema_enforces_company_scoped_keys(db):
+def test_schema_enforces_company_scoped_keys(db, clean):
     # Same document_id in two companies must be allowed (Alder and Birch both have terms-01).
     db.execute("BEGIN")
     try:

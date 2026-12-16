@@ -37,8 +37,9 @@ def test_feeds_cannot_ask_questions(client, tokens, identity):
 
 
 def test_allowed_roles_pass_authorisation(client, tokens):
-    # Endpoints are stubs until Phases 2-3: 501 here means "authorised, not built yet".
-    assert client.post("/events", headers=bearer(tokens["alder_feed"]), json={}).status_code == 501
+    # Past auth, an empty event fails validation (422), proving the feed was authorised.
+    assert client.post("/events", headers=bearer(tokens["alder_feed"]), json={}).status_code == 422
+    # /answers is a stub until Phase 3: 501 here means "authorised, not built yet".
     assert client.post("/answers", headers=bearer(tokens["birch_finance"]), json={}).status_code == 501
 
 
