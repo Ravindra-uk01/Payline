@@ -70,3 +70,34 @@ def client():
     get_settings.cache_clear()
     with TestClient(app) as c:
         yield c
+
+
+IDENTITIES = {
+    "alder_feed": ("alder", "feed"),
+    "alder_operations": ("alder", "operations"),
+    "alder_finance": ("alder", "finance"),
+    "birch_feed": ("birch", "feed"),
+    "birch_operations": ("birch", "operations"),
+    "birch_finance": ("birch", "finance"),
+}
+
+
+@pytest.fixture
+def tokens(db):
+    """Fresh credentials for every test: {identity: raw token}. Only hashes reach the DB."""
+    from app.core.security import generate_token, hash_token
+
+    db.execute("TRUNCATE credentials")
+    issued = {}
+    for identity, (company, role) in IDENTITIES.items():
+        token = generate_token()
+        db.execute(
+            "INSERT INTO credentials (token_hash, identity, company_id, role) VALUES (%s, %s, %s, %s)",
+            (hash_token(token), identity, company, role),
+        )
+        issued[identity] = token
+    return issued
+
+
+def bearer(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"}

@@ -30,6 +30,8 @@ from pathlib import Path
 
 import psycopg
 
+from envfile import load_dotenv
+
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 FILENAME_RE = re.compile(r"^(\d{4})_[a-z0-9_]+\.sql$")
 LOCK_ID = 7_120_001  # arbitrary constant shared by every migrator of this app
@@ -55,9 +57,13 @@ def checksum(path: Path) -> str:
 
 
 def database_url() -> str:
+    load_dotenv()
     url = os.environ.get("MIGRATION_DATABASE_URL") or os.environ.get("DATABASE_URL")
     if not url:
-        sys.exit("Set MIGRATION_DATABASE_URL (or DATABASE_URL for local development).")
+        sys.exit(
+            "No database URL found. Create .env from .env.example "
+            "(cp .env.example .env) or set MIGRATION_DATABASE_URL."
+        )
     return url
 
 
@@ -67,7 +73,15 @@ def main() -> None:
     args = parser.parse_args()
 
     migrations = discover()
-    with psycopg.connect(database_url(), autocommit=True) as conn:
+    try:
+        conn = psycopg.connect(database_url(), autocommit=True, connect_timeout=10)
+    except psycopg.OperationalError as exc:
+        # Print the error class only: the full message can include the host and user.
+        sys.exit(
+            f"Could not connect to the database ({type(exc).__name__}). "
+            "Locally: is Docker running and did you start it with 'docker compose up -d db'?"
+        )
+    with conn:
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS schema_migrations (

@@ -10,3 +10,5 @@ tests
 fixtures
 docker
 *.md
+credentials.local.env
+*.local.env

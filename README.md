@@ -18,9 +18,9 @@ cp .env.example .env                      # PowerShell: Copy-Item .env.example .
 docker compose up -d db                   # Postgres 16 on localhost:5433 (+ payline_test database)
 uv sync                                   # install exact locked dependencies
 uv run python scripts/migrate.py          # apply migrations
-uv run uvicorn app.main:app --reload      # API on http://localhost:8000
+uv run python -m uvicorn app.main:app --reload   # API on http://localhost:8000
 curl http://localhost:8000/readyz         # {"status":"ready","schema_version":"0002"}
-uv run pytest                             # tests against real Postgres
+uv run python -m pytest                   # tests against real Postgres
 ```
 
 Without uv, plain pip installs the same pinned versions (exported from `uv.lock`, with hashes):
@@ -30,17 +30,45 @@ python -m venv .venv
 source .venv/Scripts/activate             # Git Bash on Windows; PowerShell: .venv\Scripts\Activate.ps1; Linux/macOS: .venv/bin/activate
 pip install -r requirements.txt -r requirements-dev.txt
 python scripts/migrate.py
-pytest
+python -m pytest
 ```
 
 After changing dependencies, regenerate the pip files with
 `uv export --frozen --no-dev --no-emit-project -o requirements.txt` and
 `uv export --frozen --only-dev --no-emit-project -o requirements-dev.txt`.
 
+> **Windows note:** commands use `python -m <tool>` (not `pytest` / `uvicorn` directly).
+> Smart App Control / Application Control can block the unsigned `.exe` launchers that pip
+> creates in `.venv\Scripts`; `python -m` runs the same code through the signed `python.exe`.
+
 Run everything in containers (the deployment path, locally):
 
 ```bash
 docker compose --profile app up -d --build   # db -> migrate (one-off) -> api
+```
+
+## Credentials and authentication
+
+```bash
+uv run python scripts/generate_credentials.py           # creates 6 identities, writes tokens to credentials.local.env
+uv run python scripts/generate_credentials.py --rotate  # issue new tokens; old ones stop working
+```
+
+| Identity | Company | Role | May call |
+|---|---|---|---|
+| `alder_feed` / `birch_feed` | alder / birch | feed | `POST /events` |
+| `alder_operations` / `birch_operations` | alder / birch | operations | `POST /answers` (operations documents) |
+| `alder_finance` / `birch_finance` | alder / birch | finance | `POST /answers` (operations + finance documents) |
+
+- Send tokens as `Authorization: Bearer <token>`. The company is taken **only** from the credential, never from the request body.
+- The database stores only SHA-256 hashes of tokens. Raw tokens are written once to `credentials.local.env` (git-ignored) and never printed unless you pass `--print`.
+- `GET /whoami` shows which identity, company and role a token maps to.
+- A missing, malformed or unknown token gets 401. The wrong role gets 403 (`feed_credential_required` / `reader_credential_required`).
+
+```bash
+# Git Bash: load the tokens into your shell, then call the API
+set -a; source credentials.local.env; set +a
+curl -s http://localhost:8000/whoami -H "Authorization: Bearer $PAYLINE_TOKEN_ALDER_FINANCE"
 ```
 
 ## Database connections

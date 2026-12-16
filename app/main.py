@@ -1,15 +1,15 @@
 """Payline API entry point.
 
-Run locally:  uv run uvicorn app.main:app --reload
+Run locally:  uv run python -m uvicorn app.main:app --reload
 """
 
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api import health
+from app.api import answers, events, health, whoami
 from app.config import get_settings
-from app.core.logging import configure_logging
+from app.core.logging import RequestLogMiddleware, configure_logging
 from app.db.connection import close_pool, open_pool
 
 
@@ -31,5 +31,9 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(RequestLogMiddleware)
+
 app.include_router(health.router)
-# Phase 1+: app.include_router(events.router); app.include_router(answers.router)
+app.include_router(whoami.router)
+app.include_router(events.router)
+app.include_router(answers.router)
