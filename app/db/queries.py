@@ -64,3 +64,19 @@ SET_EVENT_OUTCOME = """
     UPDATE events SET outcome = %s
     WHERE company_id = %s AND event_id = %s
 """
+
+# --- Answers (POST /answers) ---
+
+# Current state only: `documents` holds each document's LATEST revision, so a
+# withdrawn or hidden latest revision simply matches nothing here; older
+# revisions are never consulted, so there is no way to fall back to them.
+# Scoped by the caller's company and the visibilities their role may see.
+FIND_EVIDENCE_DOCUMENTS = """
+    SELECT document_id, revision, excerpt
+    FROM documents
+    WHERE company_id = %s
+      AND state = 'active'
+      AND visibility = ANY(%s)
+      AND lower(btrim(supplier)) = lower(%s)
+    ORDER BY document_id
+"""

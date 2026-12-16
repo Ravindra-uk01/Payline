@@ -2,7 +2,7 @@
 
 Payline answers one procurement question, **"What are the payment terms?"** for a supplier, and cites the exact source line behind the answer. It ingests supplier documents from an unreliable feed (duplicates, retries, out-of-order revisions, withdrawals). It refuses to answer confidently when the evidence is missing, hidden from the caller, withdrawn or conflicting.
 
-> Status: **Phase 2**. Schema, migrations, auth and the `/events` ingest are done; `/answers` comes in Phase 3.
+> Status: **Phase 3**. Ingest (`/events`) and evidence-backed answers (`/answers`) are complete; deployment to Neon and operations docs follow.
 
 ## Requirements
 
@@ -97,6 +97,41 @@ uv run python scripts/replay_events.py            # fixtures/events.jsonl -> htt
 uv run python scripts/replay_events.py --base-url https://<sandbox-host>
 ```
 For a clean run, start from an empty database (`TRUNCATE documents, revisions, events;`). Expected result: 7 applied, 2 stale, 1 retry, 1 duplicate_revision, and an intentional 409 on the last Alder event. Replaying again gives 11 retries and the same 409.
+
+## Asking questions: `POST /answers` (reader credentials only)
+
+```json
+{"supplier": "Kite Bearings", "question": "What are the payment terms?"}
+```
+
+- **One supported question.** Case and surrounding whitespace are ignored. Anything else gets `400 unsupported_question`.
+- **Supplier match** is case-insensitive and exact after trimming. `Kite` doesn't match `Kite Bearings`.
+- **Only each document's latest revision counts.** Withdrawn documents, and latest revisions the reader can't see, contribute nothing. Payline never falls back to an older revision, because it only stores each document's current state.
+- **Operations** readers see `operations` documents. **Finance** readers see both kinds.
+- **Evidence:** a line counts only if it is exactly `Payment terms: net N days.` (N a positive integer, the whole line, case-sensitive).
+
+| `status` | When | `net_days` | `citations` |
+|---|---|---|---|
+| `answered` | All visible supporting lines agree | the value | every supporting line |
+| `conflicting_evidence` | Visible supporting lines disagree | `null` | every supporting line |
+| `insufficient_evidence` | No visible supporting line, or unknown supplier | `null` | `[]` |
+
+Every answer returns HTTP 200 with the same shape. An unknown supplier and evidence the reader may not see are indistinguishable. Each citation is `{document_id, revision, line}`, where `line` is the exact text from the document, so a customer can find it word for word.
+
+```bash
+uv run python scripts/ask.py "Kite Bearings" --as alder_operations
+#   Kite Bearings  (asked as alder_operations)
+#     Answer: net 30 days
+#     - terms-02 (revision 1): "Payment terms: net 30 days."
+uv run python scripts/ask.py "Kite Bearings" --as alder_finance --json     # raw JSON
+```
+
+Or with curl:
+```bash
+curl -s localhost:8000/answers -H "Authorization: Bearer $PAYLINE_TOKEN_ALDER_FINANCE" \
+     -H "Content-Type: application/json" \
+     -d '{"supplier":"Wren Plastics","question":"What are the payment terms?"}'
+```
 
 ## Database connections
 

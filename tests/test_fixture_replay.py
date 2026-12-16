@@ -3,6 +3,8 @@ check every status and the final document state. This is the reviewers' scenario
 
 import json
 
+import pytest
+
 from tests.conftest import ROOT, bearer, doc_state
 
 # (line, http status, result status) in file order.
@@ -59,3 +61,38 @@ def test_replaying_twice_changes_nothing(client, tokens, clean, db):
     # Every previously recorded event is now a retry; the conflicting one stays 409.
     assert [s for _, _, s in second] == ["retry"] * 11 + ["conflict"]
     assert db.execute("SELECT * FROM documents ORDER BY company_id, document_id").fetchall() == snapshot
+
+
+# Answers after replaying the fixture: (reader, supplier) -> (status, net_days, citations)
+EXPECTED_ANSWERS = [
+    # terms-01's latest revision (r3) is Finance-only, so Operations must NOT fall back to r1/r2.
+    ("alder_operations", "Kite Bearings", "answered", 30,
+     [("terms-02", 1, "Payment terms: net 30 days.")]),
+    # Finance sees both documents, and they disagree.
+    ("alder_finance", "Kite Bearings", "conflicting_evidence", None,
+     [("terms-01", 3, "Payment terms: net 45 days."), ("terms-02", 1, "Payment terms: net 30 days.")]),
+    # Birch sees only Birch's document, never Alder's.
+    ("birch_operations", "Kite Bearings", "answered", 90, [("terms-01", 1, "Payment terms: net 90 days.")]),
+    ("birch_finance", "Kite Bearings", "answered", 90, [("terms-01", 1, "Payment terms: net 90 days.")]),
+    # Withdrawn at r4; the delayed r3 upsert must not bring it back.
+    ("alder_operations", "Finch Metals", "insufficient_evidence", None, []),
+    ("alder_finance", "Finch Metals", "insufficient_evidence", None, []),
+    # "Payment terms will be confirmed later." is not a supporting line.
+    ("alder_operations", "Cedar Components", "insufficient_evidence", None, []),
+    # Finance-only document.
+    ("alder_finance", "Wren Plastics", "answered", 75, [("terms-05", 2, "Payment terms: net 75 days.")]),
+    ("alder_operations", "Wren Plastics", "insufficient_evidence", None, []),
+    ("birch_finance", "Wren Plastics", "insufficient_evidence", None, []),
+]
+
+
+@pytest.mark.parametrize("reader,supplier,status,net_days,citations", EXPECTED_ANSWERS)
+def test_fixture_answers(client, tokens, clean, reader, supplier, status, net_days, citations):
+    replay(client, tokens)
+    response = client.post("/answers", headers=bearer(tokens[reader]),
+                           json={"supplier": supplier, "question": "What are the payment terms?"})
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": status, "supplier": supplier, "net_days": net_days,
+        "citations": [{"document_id": d, "revision": r, "line": line} for d, r, line in citations],
+    }
