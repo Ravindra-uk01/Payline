@@ -2,7 +2,7 @@
 
 Payline answers one procurement question, **"What are the payment terms?"** for a supplier, and cites the exact source line behind the answer. It ingests supplier documents from an unreliable feed (duplicates, retries, out-of-order revisions, withdrawals). It refuses to answer confidently when the evidence is missing, hidden from the caller, withdrawn or conflicting.
 
-> Status: **Phase 3**. Ingest (`/events`) and evidence-backed answers (`/answers`) are complete; deployment to Neon and operations docs follow.
+> Status: **Phase 4**. Ingest (`/events`) and evidence-backed answers (`/answers`) are complete; deployment to Neon and operations docs follow.
 
 ## Requirements
 
@@ -132,6 +132,31 @@ curl -s localhost:8000/answers -H "Authorization: Bearer $PAYLINE_TOKEN_ALDER_FI
      -H "Content-Type: application/json" \
      -d '{"supplier":"Wren Plastics","question":"What are the payment terms?"}'
 ```
+
+## Concurrency
+
+`fixtures/concurrency_events.jsonl` is our own fixture. It groups 80 events into 7 scenarios, and each scenario's requests are released **at the same instant**:
+
+```bash
+# on an empty database, with the API running:
+uv run python scripts/concurrency_demo.py --show-state
+```
+```
+revision_race        20 simultaneous  ->  applied: 2, stale: 18   [OK]
+    final: alder/race-doc revision=20 state=active excerpt='Revision 20.'
+retry_storm          10 simultaneous  ->  applied: 1, retry: 9   [OK]
+event_id_conflict    10 simultaneous  ->  applied: 1, conflict: 5, retry: 4   [OK]
+duplicate_revision   10 simultaneous  ->  applied: 1, duplicate_revision: 9   [OK]
+revision_conflict    10 simultaneous  ->  applied: 1, conflict: 5, duplicate_revision: 4   [OK]
+withdraw_race        10 simultaneous  ->  applied: 2, stale: 8   [OK]
+    final: alder/wd-doc revision=10 state=withdrawn excerpt=''
+two_companies        10 simultaneous  ->  applied: 5, stale: 5   [OK]
+```
+(The exact applied/stale split varies with timing. The guarantees don't.)
+
+`tests/test_concurrency.py` starts a **real API server process** and checks these guarantees, including randomised 30-revision races with duplicate deliveries. It also checks them **deterministically**: a separate raw Postgres connection holds a lock in an open transaction, the test confirms through `pg_stat_activity` that the API request is waiting on it, and then commits or rolls back to check the request's reaction. A request at revision 30 that waited on an uncommitted revision 50 comes back `stale`, so the document never moves backwards.
+
+**Why it holds:** every step is a single `INSERT … ON CONFLICT` statement. Postgres makes a second transaction on the same key wait, then re-checks against the committed row. There are no read-then-write gaps and no session state. Swapping in a naive "SELECT the revision, then write" version makes 10 of these tests fail.
 
 ## Database connections
 
