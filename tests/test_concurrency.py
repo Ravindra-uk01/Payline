@@ -23,7 +23,7 @@ import urllib.request
 import psycopg
 import pytest
 
-from tests.conftest import ROOT, TEST_DATABASE_URL, doc_state
+from tests.conftest import APP_DATABASE_URL, ROOT, TEST_DATABASE_URL, doc_state
 
 sys.path.insert(0, str(ROOT / "scripts"))
 from concurrency_demo import check, fire_together, load_scenarios  # noqa: E402
@@ -38,7 +38,7 @@ def server():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    env = {**os.environ, "DATABASE_URL": TEST_DATABASE_URL, "DB_POOL_MAX_SIZE": "25", "LOG_LEVEL": "WARNING"}
+    env = {**os.environ, "DATABASE_URL": APP_DATABASE_URL, "DB_POOL_MAX_SIZE": "25", "LOG_LEVEL": "WARNING"}
     process = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port)],
         cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

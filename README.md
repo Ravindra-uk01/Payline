@@ -2,7 +2,7 @@
 
 Payline answers one procurement question, **"What are the payment terms?"** for a supplier, and cites the exact source line behind the answer. It ingests supplier documents from an unreliable feed (duplicates, retries, out-of-order revisions, withdrawals). It refuses to answer confidently when the evidence is missing, hidden from the caller, withdrawn or conflicting.
 
-> Status: **Phase 4**. Ingest (`/events`) and evidence-backed answers (`/answers`) are complete; deployment to Neon and operations docs follow.
+> Status: **Phase 5**. Ingest (`/events`) and evidence-backed answers (`/answers`) are complete; deployment to Neon and operations docs follow.
 
 ## Requirements
 
@@ -157,6 +157,14 @@ two_companies        10 simultaneous  ->  applied: 5, stale: 5   [OK]
 `tests/test_concurrency.py` starts a **real API server process** and checks these guarantees, including randomised 30-revision races with duplicate deliveries. It also checks them **deterministically**: a separate raw Postgres connection holds a lock in an open transaction, the test confirms through `pg_stat_activity` that the API request is waiting on it, and then commits or rolls back to check the request's reaction. A request at revision 30 that waited on an uncommitted revision 50 comes back `stale`, so the document never moves backwards.
 
 **Why it holds:** every step is a single `INSERT … ON CONFLICT` statement. Postgres makes a second transaction on the same key wait, then re-checks against the committed row. There are no read-then-write gaps and no session state. Swapping in a naive "SELECT the revision, then write" version makes 10 of these tests fail.
+
+## Deployment
+
+See **[DEPLOY.md](DEPLOY.md)**. It covers creating the Neon project, the pooled vs direct connections, a migration rehearsal on a Neon branch, deploying the container, the smoke test that proves the deployed app reads Neon, and how to stop a bad release without losing ingested records.
+
+```bash
+uv run python scripts/smoke_test.py --base-url http://localhost:8000    # or the deployed URL
+```
 
 ## Database connections
 

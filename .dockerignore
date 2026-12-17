@@ -12,3 +12,4 @@ docker
 *.md
 credentials.local.env
 *.local.env
+credentials.*.env

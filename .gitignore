@@ -3,6 +3,7 @@
 .env.*
 !.env.example
 credentials.local.env
+credentials.*.env
 *.local.env
 *.secret
 

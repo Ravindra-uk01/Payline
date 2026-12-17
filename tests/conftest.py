@@ -32,7 +32,11 @@ if not TEST_DATABASE_URL:
     raise RuntimeError("Set TEST_DATABASE_URL (see .env.example) to run the tests.")
 
 # The app under test must talk to the test database, never the dev one.
-os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+# TEST_APP_DATABASE_URL (optional) routes only the APP through a transaction-mode
+# pooler (e.g. local PgBouncer), as in production on Neon; the tests' own setup and
+# migrations keep using the direct TEST_DATABASE_URL, as migrations do in production.
+APP_DATABASE_URL = os.environ.get("TEST_APP_DATABASE_URL") or TEST_DATABASE_URL
+os.environ["DATABASE_URL"] = APP_DATABASE_URL
 
 
 def run_migrations() -> subprocess.CompletedProcess:
