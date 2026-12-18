@@ -17,7 +17,7 @@ import os
 import sys
 from pathlib import Path
 
-from envfile import PROJECT_ROOT, load_dotenv
+from envfile import PROJECT_ROOT, checked_base_url, load_dotenv
 from replay_events import post
 
 READERS = ["alder_operations", "alder_finance", "birch_operations", "birch_finance"]
@@ -38,7 +38,7 @@ def main() -> None:
     if not token:
         sys.exit(f"No token for {args.reader}. Run scripts/generate_credentials.py first.")
 
-    url = args.base_url.rstrip("/") + "/answers"
+    url = checked_base_url(args.base_url) + "/answers"
     status, body = post(url, token, {"supplier": args.supplier, "question": args.question}, timeout=15)
 
     if args.json or not isinstance(body, dict) or status != 200:

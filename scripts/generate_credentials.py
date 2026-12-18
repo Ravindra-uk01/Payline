@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import urllib.parse
 from pathlib import Path
 
 import psycopg
@@ -74,6 +75,8 @@ def main() -> None:
         sys.exit("No database URL found. Create .env from .env.example or set DATABASE_URL.")
 
     # Keep tokens already in the output file, so re-running without --rotate is harmless.
+    target = urllib.parse.urlsplit(url)
+    print(f"Target: {target.hostname}:{target.port or 5432}{target.path}")
     existing_file = {} if args.rotate else read_env_file(args.output)
     tokens: dict[str, str] = {}
     created, kept, unrecoverable = [], [], []

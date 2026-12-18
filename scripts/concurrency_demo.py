@@ -25,7 +25,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from envfile import PROJECT_ROOT, load_dotenv
+from envfile import PROJECT_ROOT, checked_base_url, load_dotenv
 from replay_events import post
 
 DEFAULT_FILE = PROJECT_ROOT / "fixtures" / "concurrency_events.jsonl"
@@ -116,7 +116,7 @@ def main() -> None:
 
     load_dotenv(args.credentials)
     load_dotenv()
-    url = args.base_url.rstrip("/") + "/events"
+    url = checked_base_url(args.base_url) + "/events"
     scenarios = load_scenarios(args.file)
     tokens = {}
     for feed in {r["feed"] for records in scenarios.values() for r in records}:

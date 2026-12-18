@@ -33,7 +33,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from envfile import PROJECT_ROOT, load_dotenv
+from envfile import PROJECT_ROOT, checked_base_url, load_dotenv
 from replay_events import post
 
 READER = "alder_operations"
@@ -113,7 +113,7 @@ def main() -> None:
     args = parser.parse_args()
 
     load_dotenv(args.credentials)
-    base = args.base_url.rstrip("/")
+    base = checked_base_url(args.base_url)
     token = os.environ.get(f"PAYLINE_TOKEN_{READER.upper()}")
     if not token:
         sys.exit(f"No token for {READER}. Generate credentials against this database first.")

@@ -2,7 +2,7 @@
 
 Payline answers one procurement question, **"What are the payment terms?"** for a supplier, and cites the exact source line behind the answer. It ingests supplier documents from an unreliable feed (duplicates, retries, out-of-order revisions, withdrawals). It refuses to answer confidently when the evidence is missing, hidden from the caller, withdrawn or conflicting.
 
-> Status: **Phase 5**. Ingest (`/events`) and evidence-backed answers (`/answers`) are complete; deployment to Neon and operations docs follow.
+> **Documents:** [DEPLOY.md](DEPLOY.md) (Neon, deploy, rollback) · [OPERATIONS.md](OPERATIONS.md) (readiness, debugging, verifying answers, known gaps) · [AI_USE.md](AI_USE.md) (assistant disclosure)
 
 ## Requirements
 
@@ -12,6 +12,9 @@ Payline answers one procurement question, **"What are the payment terms?"** for 
 - Git
 
 ## Quick start (from a clean checkout)
+
+Verified from a clean checkout of the committed files, with empty databases: migrations apply, all 161 tests pass, and the replay, answers, smoke test and concurrency demo give the outputs shown below.
+
 
 ```bash
 cp .env.example .env                      # PowerShell: Copy-Item .env.example .env

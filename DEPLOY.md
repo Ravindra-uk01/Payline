@@ -14,13 +14,14 @@ All commands are for Git Bash, run from the project folder. Secrets live only in
 
 ## 2. Create the Neon project
 
-1. On neon.com, create a project named `payline`, Postgres 16, region **AWS Asia Pacific (Singapore)** (the same region as the app host).
+1. On neon.com, create a project named `payline`, region **AWS Asia Pacific (Singapore)** (the same region as the app host). The deployed project runs **Postgres 18** (the smoke test reports the version), while local Docker and the test suite use Postgres 16. Payline uses only long-standing features (`ON CONFLICT`, `jsonb`, row locks, expression indexes), and the deployed smoke test passes on 18.
 2. Under **Connect**, copy the pooled string (pooling ON, host contains `-pooler`) and the direct string (pooling OFF).
-3. Save them in **`.env.neon`** (git-ignored):
+3. Save them in **`.env.neon`** (git-ignored), **in single quotes**:
    ```
-   DATABASE_URL=postgresql://...-pooler...neon.tech/neondb?sslmode=require
-   MIGRATION_DATABASE_URL=postgresql://...neon.tech/neondb?sslmode=require
+   DATABASE_URL='postgresql://...-pooler...neon.tech/neondb?sslmode=require&channel_binding=require'
+   MIGRATION_DATABASE_URL='postgresql://...neon.tech/neondb?sslmode=require&channel_binding=require'
    ```
+   Without the quotes, `source` treats the `&` in the URL as "run in background". The variables then never reach your shell, and the scripts silently fall back to `.env` (your local database). Every script prints `Target: <host>` first, so check that it says `neon.tech`.
 4. Load them into the current terminal when needed. Real environment variables override `.env`, so local defaults never leak in:
    ```bash
    set -a; source .env.neon; set +a

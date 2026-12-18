@@ -26,6 +26,7 @@ import hashlib
 import os
 import re
 import sys
+import urllib.parse
 from pathlib import Path
 
 import psycopg
@@ -73,8 +74,12 @@ def main() -> None:
     args = parser.parse_args()
 
     migrations = discover()
+    url = database_url()
+    # Show WHICH database is about to change (host and name only, never credentials).
+    parts = urllib.parse.urlsplit(url)
+    print(f"Target: {parts.hostname}:{parts.port or 5432}{parts.path}")
     try:
-        conn = psycopg.connect(database_url(), autocommit=True, connect_timeout=10)
+        conn = psycopg.connect(url, autocommit=True, connect_timeout=10)
     except psycopg.OperationalError as exc:
         # Print the error class only: the full message can include the host and user.
         sys.exit(

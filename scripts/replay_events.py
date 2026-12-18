@@ -24,7 +24,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from envfile import PROJECT_ROOT, load_dotenv
+from envfile import PROJECT_ROOT, checked_base_url, load_dotenv
 
 DEFAULT_FILE = PROJECT_ROOT / "fixtures" / "events.jsonl"
 DEFAULT_CREDENTIALS = PROJECT_ROOT / "credentials.local.env"
@@ -55,7 +55,7 @@ def main() -> None:
     args = parser.parse_args()
 
     load_dotenv(args.credentials)  # tokens; real environment variables win
-    url = args.base_url.rstrip("/") + "/events"
+    url = checked_base_url(args.base_url) + "/events"
     lines = [line for line in args.file.read_text(encoding="utf-8").splitlines() if line.strip()]
 
     print(f"Replaying {len(lines)} events from {args.file.name} to {url}\n")
