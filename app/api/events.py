@@ -46,7 +46,39 @@ def _validation_errors(exc: ValidationError) -> list[dict]:
     ]
 
 
-@router.post("/events")
+_EVENT_DOCS = {
+    "requestBody": {
+        "required": True,
+        "content": {"application/json": {
+            "schema": EventIn.model_json_schema(),
+            "examples": {
+                "upsert": {"summary": "Upsert a document revision", "value": {
+                    "event_id": "demo-1", "document_id": "demo-doc", "revision": 1, "operation": "upsert",
+                    "supplier": "Demo Supplies", "visibility": "operations",
+                    "excerpt": "Demo schedule.\nPayment terms: net 14 days."}},
+                "withdraw": {"summary": "Withdraw a document", "value": {
+                    "event_id": "demo-2", "document_id": "demo-doc", "revision": 2, "operation": "withdraw"}},
+                "replay_fixture_line_1": {"summary": "Fixture evt-001 (already ingested: returns retry)", "value": {
+                    "event_id": "evt-001", "document_id": "terms-01", "revision": 1, "operation": "upsert",
+                    "supplier": "Kite Bearings", "visibility": "operations",
+                    "excerpt": "Alder purchase schedule.\nPayment terms: net 30 days."}},
+            },
+        }},
+    },
+}
+_EVENT_RESPONSES = {
+    200: {"description": "Recorded: status is applied, stale, duplicate_revision or retry"},
+    400: {"description": "Body is not one JSON object"},
+    401: {"description": "Missing or invalid token"},
+    403: {"description": "Token is not a feed credential"},
+    409: {"description": "event_id or (document_id, revision) reused with different content; nothing changed"},
+    422: {"description": "Event failed validation; nothing changed"},
+    503: {"description": "Database unavailable; nothing changed, safe to resend"},
+}
+
+
+@router.post("/events", summary="Ingest one feed event (feed tokens only)",
+             openapi_extra=_EVENT_DOCS, responses=_EVENT_RESPONSES)
 async def post_event(request: Request, principal: Principal = Depends(require_feed)) -> JSONResponse:
     try:
         data = json.loads(await request.body(), parse_constant=_reject_constant)

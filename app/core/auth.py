@@ -13,12 +13,18 @@ Roles:
 from dataclasses import dataclass
 
 from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.security import hash_token
 from app.db import queries
 from app.db.connection import get_pool
 
 READER_ROLES = frozenset({"operations", "finance"})
+
+# Declares "Bearer token" in the OpenAPI spec, so Swagger UI (/docs) shows an
+# Authorize button and sends the header. auto_error=False: we still parse the
+# header ourselves below, so missing/invalid tokens keep our exact 401 response.
+bearer_scheme = HTTPBearer(auto_error=False, description="A Payline token, e.g. from credentials.demo.env")
 
 
 @dataclass(frozen=True)
@@ -41,7 +47,10 @@ def _unauthorized() -> HTTPException:
     )
 
 
-def get_principal(request: Request) -> Principal:
+def get_principal(
+    request: Request,
+    _docs_only: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+) -> Principal:
     header = request.headers.get("authorization", "")
     scheme, _, token = header.partition(" ")
     token = token.strip()

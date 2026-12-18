@@ -4,6 +4,98 @@ Payline answers one procurement question, **"What are the payment terms?"** for 
 
 > **Documents:** [DEPLOY.md](DEPLOY.md) (Neon, deploy, rollback) · [OPERATIONS.md](OPERATIONS.md) (readiness, debugging, verifying answers, known gaps) · [AI_USE.md](AI_USE.md) (assistant disclosure)
 
+## Reviewing the live demo
+
+**Live service: https://payline.onrender.com.** It runs on Render's free tier and sleeps when idle, so the **first request can take up to a minute**. Data lives in Neon Postgres (pooled endpoint) and already contains the replayed `fixtures/events.jsonl`.
+
+**Demo tokens** are sent privately in a file named `credentials.demo.env` (never committed). Each line looks like `PAYLINE_TOKEN_ALDER_OPERATIONS=pl_...`. The token is the part after `=`.
+
+### ⭐ **Easiest way to test: Swagger UI in your browser. No setup, no code.**
+
+**1. Open https://payline.onrender.com/docs**
+
+**2. Click "Authorize" (top right), paste a token (the `pl_...` value), then click "Authorize" and "Close".**
+
+**3. Open "POST /answers", click "Try it out", choose an example, and click "Execute".**
+
+**4. To act as someone else, click "Authorize", then "Logout", and paste another token.**
+
+**Expected results** (the evidence rules in action):
+
+| Token (identity) | Example | Expected `status` | Why |
+|---|---|---|---|
+| `ALDER_OPERATIONS` | Kite Bearings | `answered`, `net_days: 30`, cites **terms-02 only** | terms-01's latest revision (r3) is Finance-only, so there's **no fallback** to its older r1/r2 |
+| `ALDER_FINANCE` | Kite Bearings | `conflicting_evidence`, no value | Finance sees terms-01 r3 (45) **and** terms-02 r1 (30), and they disagree |
+| `BIRCH_OPERATIONS` | Kite Bearings | `answered`, `net_days: 90` | Same supplier name and document ID, different company: Birch sees only its own |
+| `ALDER_OPERATIONS` | Finch Metals | `insufficient_evidence` | Withdrawn at r4; the delayed r3 upsert can't bring it back |
+| `ALDER_OPERATIONS` | Cedar Components | `insufficient_evidence` | "Payment terms will be confirmed later." isn't a valid terms line |
+| `ALDER_FINANCE` | Wren Plastics | `answered`, `net_days: 75` | Finance-only document, visible to Finance |
+| `ALDER_OPERATIONS` | Wren Plastics | `insufficient_evidence` | Hidden evidence looks **exactly** like an unknown supplier |
+
+Also try:
+- **GET /whoami** shows which identity, company and role a token is.
+- **POST /answers** with a **feed** token returns **403**, and without logging in returns **401**.
+- **POST /events** needs a **feed** token (`ALDER_FEED` / `BIRCH_FEED`). Its examples are: *upsert* (applied), *withdraw*, and *fixture evt-001*, which returns `retry` because it was already ingested. Events write to the shared demo database.
+
+⚠️ Swagger's "Curl" box shows the token in plain text, so crop it out of any screenshot.
+
+### Or from a terminal
+
+**1. Health checks (no token):**
+```bash
+BASE=https://payline.onrender.com
+curl -s $BASE/healthz; echo     # {"status":"ok"}
+curl -s $BASE/readyz;  echo     # {"status":"ready","schema_version":"0002"}, so the app is reading its migrated database
+```
+
+**2. Load the tokens** (save `credentials.demo.env` in the project folder; it's git-ignored):
+```bash
+set -a; source credentials.demo.env; set +a
+curl -s $BASE/whoami -H "Authorization: Bearer $PAYLINE_TOKEN_ALDER_OPERATIONS"; echo
+# {"identity":"alder_operations","company":"alder","role":"operations"}
+```
+
+**3. Ask as different readers** (results as in the table above):
+```bash
+ask() { curl -s $BASE/answers -H "Authorization: Bearer $1" -H "Content-Type: application/json" \
+        -d "{\"supplier\":\"$2\",\"question\":\"What are the payment terms?\"}"; echo; }
+
+ask $PAYLINE_TOKEN_ALDER_OPERATIONS "Kite Bearings"    # answered, 30 (terms-02 only)
+ask $PAYLINE_TOKEN_ALDER_FINANCE    "Kite Bearings"    # conflicting_evidence (45 vs 30)
+ask $PAYLINE_TOKEN_BIRCH_OPERATIONS "Kite Bearings"    # answered, 90
+ask $PAYLINE_TOKEN_ALDER_OPERATIONS "Finch Metals"     # insufficient_evidence (withdrawn)
+ask $PAYLINE_TOKEN_ALDER_OPERATIONS "Cedar Components" # insufficient_evidence (no terms line)
+ask $PAYLINE_TOKEN_ALDER_FINANCE    "Wren Plastics"    # answered, 75
+ask $PAYLINE_TOKEN_ALDER_OPERATIONS "Wren Plastics"    # insufficient_evidence (Finance-only)
+```
+
+**4. Authorisation checks:**
+```bash
+S='  [HTTP %{http_code}]\n'
+curl -s -w "$S" -X POST $BASE/answers                                                # 401 missing_or_invalid_token
+curl -s -w "$S" -X POST $BASE/answers -H "Authorization: Bearer $PAYLINE_TOKEN_ALDER_FEED" -d '{}'         # 403 reader_credential_required
+curl -s -w "$S" -X POST $BASE/events  -H "Authorization: Bearer $PAYLINE_TOKEN_ALDER_OPERATIONS" -d '{}'   # 403 feed_credential_required
+```
+
+**5. With the repo's scripts** (after `uv sync`):
+```bash
+uv run python scripts/replay_events.py --base-url $BASE --credentials credentials.demo.env
+#   already replayed, so: 11 x retry and the same intentional 409 (idempotency)
+uv run python scripts/ask.py "Kite Bearings" --as alder_finance --base-url $BASE --credentials credentials.demo.env
+uv run python scripts/smoke_test.py --base-url $BASE --credentials credentials.demo.env
+#   the database cross-check is skipped without database access; the operator's run against Neon is in DEPLOY.md §6
+```
+
+**6. Ingest your own event** (writes to the shared demo database):
+```bash
+curl -s $BASE/events -H "Authorization: Bearer $PAYLINE_TOKEN_ALDER_FEED" -H "Content-Type: application/json" \
+  -d '{"event_id":"review-1","document_id":"review-doc","revision":1,"operation":"upsert","supplier":"Review Co","visibility":"operations","excerpt":"Payment terms: net 14 days."}'; echo
+ask $PAYLINE_TOKEN_ALDER_OPERATIONS "Review Co"      # answered, 14
+ask $PAYLINE_TOKEN_BIRCH_OPERATIONS "Review Co"      # insufficient_evidence: Birch can't see Alder's document
+```
+
+**If the live demo is offline**, run the same thing locally: `docker compose --profile app up -d --build`, then `generate_credentials.py`, `replay_events.py`, and the steps above against `http://localhost:8000` (Swagger at `http://localhost:8000/docs`). See "Quick start" below.
+
 ## Requirements
 
 - Python 3.12 (uv installs it automatically if it's missing)
